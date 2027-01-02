@@ -499,6 +499,9 @@
   .tiles b em { font-size: 12px; margin-left: 4px; color: var(--txt); font-weight: 700; }
   /* v18 吹き出しを少し下へ（カードの位置は動かさない） */
   #s2 .bub { transform: translateY(10px); }
+  /* v19 翌月に届くチケット（枠だけの印）と注記 */
+  .grid .t i.wt, .lg i.wt { background: transparent; box-shadow: inset 0 0 0 1.5px #ff5347; }
+  .nt { font-size: 11.5px; line-height: 1.7; color: var(--mute); margin-top: 10px; }
 </style>
 </head>
 <body>
@@ -526,7 +529,7 @@
     <div class="sec">
       <h3>スコアボード<small>1シーズン ＝ 9回</small></h3>
       <div class="board"><div class="grid" id="grid"></div>
-        <div class="lg"><span><i style="background:var(--red)"></i>チケットあり</span><span><i style="background:var(--yel)"></i>行った</span></div></div>
+        <div class="lg"><span><i class="wt"></i>翌月に届く</span><span><i style="background:var(--red)"></i>チケットあり</span><span><i style="background:var(--yel)"></i>行った</span></div></div>
       <div id="cta"></div>
     </div>
     <div class="sec">
@@ -724,7 +727,7 @@
   init = function () {                                    // 見本は、3回積んで1試合行ったところから
     init0();
     [5000, 5000, 5000].forEach(function (a, i) { S.inn.push({ amt: a, tk: 'new', game: null }); addLog('in', MONTH[i] + '月・' + (i + 1) + '回', 'つみたて', a); });
-    S.inn[0].tk = 'go'; S.inn[0].game = games(0)[0];
+    S.inn[0].tk = 'go'; S.inn[0].game = games(0)[0]; S.inn[2].tk = 'wait';
   };
   init();
 
@@ -758,25 +761,29 @@
       '<div class="add">' + [1000, 3000, 5000, 10000].map(function (a) { return '<button class="num" onclick="addAmt(' + a + ')">+' + yen(a) + '</button>'; }).join('') + '<button class="c" onclick="addAmt(0)">クリア</button></div>' +
       '<div class="src"><i>' + ic('bank') + '</i><div><b>引き落とし口座</b><small>ふだんの銀行口座　普通 ****00</small></div></div>' +
       '<div class="sumr"><span>積んだあとの現在高</span><b class="num">¥' + yen(bal() + S.amt) + '</b></div>' +
-      '<div class="sumr" style="margin-top:8px"><span>届くチケット</span><span>' + (games(n) ? '1枚' : '次のシーズンへ持ち越し') + '</span></div>' +
-      '<button class="btn"' + (S.amt ? '' : ' disabled') + ' onclick="throwBall()">投げる</button>';
+      '<div class="sumr" style="margin-top:8px"><span>チケット</span><span>' + (games(n) ? '翌月に1枚' : '次のシーズンへ持ち越し') + '</span></div>' +
+      '<p class="nt">月1,000円から積めます。<br>積んだお金を1か月動かさなければ、翌月に届きます。</p>' +
+      '<button class="btn"' + (S.amt >= 1000 ? '' : ' disabled') + ' onclick="throwBall()">投げる</button>';
     if (keep) $('dlgIn').innerHTML = h; else sheet(h);
   }
   var busy = false;
   function throwBall() {
-    if (busy || !S.amt || S.inn.length >= 9 || !open()) return;
+    if (busy || S.amt < 1000 || S.inn.length >= 9 || !open()) return;
     busy = true; closeDlg(); $('s2').scrollTop = 0;
     var f = $('fly'); f.className = ''; void f.offsetWidth; f.className = 'go';
     setTimeout(function () {
       var i = S.inn.length, g = games(i);
-      S.inn.push({ amt: S.amt, tk: g ? 'new' : 'carry', game: null });
+      var w = waiting(), got = w && w.tk === 'wait';
+      if (got) w.tk = 'new';                              // 先月の分を1か月動かさなかったので、届く
+      S.inn.push({ amt: S.amt, tk: g ? 'wait' : 'carry', game: null });
       addLog('in', MONTH[i] + '月・' + (i + 1) + '回', 'つみたて', S.amt);
       render(i); busy = false;
-      toast(g ? (i + 1) + '回に積みました。<br>チケットが1枚届きました。' : (i + 1) + '回に積みました。試合のない月なので、<br>チケットは次のシーズンへ持ち越します。');
+      toast((i + 1) + '回に積みました。<br>' + (got ? '先月の分のチケットが、1枚届きました。' : g ? '1か月置くと、翌月にチケットが届きます。' : '試合のない月なので、次のシーズンへ持ち越します。'));
     }, 620);
   }
 
   // ---- チケット ----
+  function waiting() { return S.inn.filter(function (x) { return x.tk === 'wait'; })[0]; }
   function openTicket() { return S.inn.findIndex(function (x) { return x.tk === 'new'; }); }
   function pickGame(j) { S.pick = j; render(); }
   function useTicket() {
@@ -794,7 +801,7 @@
     sheet('<h2>' + x[0] + '</h2><p style="margin-top:4px">' + x[3] + '</p><div class="amt num"><em>¥</em>' + yen(x[1]) + '</div><p>つみたて残高から支払います。支払い後の現在高は ¥' + yen(bal() - x[1]) + ' です。</p>' +
       '<button class="btn" onclick="pay(' + i + ')">支払う</button><button class="btn g" onclick="closeDlg()">やめる</button>');
   }
-  function pay(i) { var x = SHOP[i]; closeDlg(); addLog('pay', x[3], x[0], -x[1]); render(); toast('支払いが完了しました。<br>' + x[0] + '　¥' + yen(x[1])); }
+  function pay(i) { var x = SHOP[i], w = waiting(), lost = w && bal() - x[1] < w.amt; closeDlg(); addLog('pay', x[3], x[0], -x[1]); if (lost) w.tk = 'none'; render(); toast('支払いが完了しました。<br>' + x[0] + '　¥' + yen(x[1]) + (lost ? '<br>今月積んだ分を使ったので、来月のチケットは届きません。' : '')); }
 
   // ---- 支払いコード（5分ごとに新しくなる／押すと拡大／残高を隠す）----
   var code = { sd: 11, t: 300 };
@@ -820,13 +827,14 @@
     if (!bal()) { toast('引き出せる残高がありません。'); return; }
     sheet('<h2>全額を引き出す</h2><div class="amt num"><em>¥</em>' + yen(bal()) + '</div>' +
       '<div class="qr"><span>' + qr(100) + '</span><p>コード決済のアプリで読み取ると、<b>その残高に全額が戻ります。</b>窓口は不要です。</p></div>' +
+      (waiting() ? '<p class="nt">今月積んだ分のチケットは、届かなくなります。お金は全額返ってきます。</p>' : '') +
       '<button class="btn" onclick="withdraw()">読み取った（見本）</button><button class="btn g" onclick="closeDlg()">やめる</button>');
   }
   function withdraw() {
     var t = bal(); closeDlg();
     var f = $('fly'); f.className = ''; void f.offsetWidth; f.className = 'back';
     setTimeout(function () {
-      f.className = ''; addLog('out', 'コード決済へ', '引き出し', -t); S.out = t; render();
+      f.className = ''; addLog('out', 'コード決済へ', '引き出し', -t); S.out = t; var w = waiting(); if (w) w.tk = 'none'; render();
       sheet('<h2>返ってきました</h2><div class="amt num"><em>¥</em>' + yen(t) + '</div><p>コード決済の残高に戻りました。また積みたくなったら、いつでもどうぞ。</p><button class="btn" onclick="closeDlg()">とじる</button>');
     }, 950);
   }
@@ -864,7 +872,7 @@
   }
   function render(hit) {
     var n = S.inn.length, went = S.inn.filter(function (x) { return x.tk === 'go'; }).length;
-    var got = S.inn.filter(function (x) { return x.tk !== 'carry'; }).length;
+    var got = S.inn.filter(function (x) { return x.tk === 'new' || x.tk === 'go'; }).length;
     var wait = S.inn.filter(function (x) { return x.tk === 'new'; }).length, i, x, h;
 
     // 通帳
@@ -879,7 +887,7 @@
     h = '';
     for (i = 0; i < 9; i++) h += '<div class="h num">' + (i + 1) + '</div>';
     for (i = 0; i < 9; i++) h += '<div class="c num' + (i === n && open() ? ' now' : '') + (i === hit ? ' hit' : '') + '">' + (S.inn[i] ? S.inn[i].amt / 1000 : '') + '</div>';
-    for (i = 0; i < 9; i++) { x = S.inn[i]; h += '<div class="t"><i class="' + (x ? (x.tk === 'go' ? 'go' : x.tk === 'carry' ? '' : 'on') : '') + '"></i></div>'; }
+    for (i = 0; i < 9; i++) { x = S.inn[i]; h += '<div class="t"><i class="' + (x ? (x.tk === 'go' ? 'go' : x.tk === 'new' ? 'on' : x.tk === 'wait' ? 'wt' : '') : '') + '"></i></div>'; }
     $('grid').innerHTML = h;
     $('cta').innerHTML = !open() ? '<div class="info"><b>全額を引き出しました。</b><br>行った試合の記録は、明細に残っています。</div><button class="btn g" onclick="reset()">見本を最初にもどす</button>'
       : n >= 9 ? '<button class="btn" disabled>9回まで積みました</button>'
@@ -917,11 +925,11 @@
     var o = openTicket(), b = '', gone = S.inn.filter(function (v) { return v.tk === 'go'; });
     var dt = function (v) { return '<i class="dt num"><u>' + v.d.split('/')[0] + '月</u>' + v.d.split('/')[1].split(' ')[0] + '</i><div><b class="num">' + v.d.split(' ')[1] + '<small>試合開始</small></b><span>' + v.p + '</span></div>'; };
     if (o < 0) {
-      b = '<div class="empty"><i>' + ic('tk') + '</i><b>選べるチケットはありません</b><p>積んだ月に、チケットが1枚届きます。<br>空いている席から、好きな試合を選べます。</p></div>' + (open() && n < 9 ? '<button class="btn" onclick="tab(\'s2\');openThrow()">積みにいく</button>' : '');
+      b = '<div class="empty"><i>' + ic('tk') + '</i><b>選べるチケットはありません</b><p>積んで1か月置くと、翌月にチケットが1枚届きます。<br>空いている席から、好きな試合を選べます。</p></div>' + (open() && n < 9 ? '<button class="btn" onclick="tab(\'s2\');openThrow()">積みにいく</button>' : '');
     } else {
       var g = games(o);
       b = '<div class="tkt"><div class="tp ph">' + pic('next1', 1) + '<div class="tt"><small>CASH BALL TICKET</small><b>観戦チケット</b></div><span class="cnt2 num">' + wait + '<em>枚</em></span></div><div class="perf"></div>' +
-        '<div class="bt"><dl><div><dt>届いた回</dt><dd><b class="num">' + (o + 1) + '</b>回・' + MONTH[o] + '月</dd></div><div><dt>料金</dt><dd><b class="num">0</b>円</dd></div><div><dt>席</dt><dd>空席から</dd></div></dl><div class="bar2">' + barcode(20, 5 + o) + '</div></div></div>';
+        '<div class="bt"><dl><div><dt>積んだ回</dt><dd><b class="num">' + (o + 1) + '</b>回・' + MONTH[o] + '月</dd></div><div><dt>料金</dt><dd><b class="num">0</b>円</dd></div><div><dt>席</dt><dd>空席から</dd></div></dl><div class="bar2">' + barcode(20, 5 + o) + '</div></div></div>';
       b += '<h4 class="h4">試合を選ぶ<small>' + (o + 1) + '回のチケット</small></h4>';
       if (g[0].full) b += '<div class="info"><b>' + MONTH[o] + '月のホームの試合は満員です。</b><br>満員の月は、二軍の試合を選べます。</div>';
       g.forEach(function (v, j) {
@@ -929,6 +937,7 @@
       });
       b += '<button class="btn"' + (S.pick == null ? ' disabled' : '') + ' onclick="useTicket()">この試合にする</button>';
     }
+    if (waiting() && open()) b += '<div class="info"><b>来月、チケットが1枚届きます。</b><br>今月積んだお金を1か月動かさなければ、届きます。</div>';
     if (gone.length) b += '<h4 class="h4">行く試合<small>' + gone.length + '試合</small></h4>' + gone.map(function (v) { return '<button class="stub" onclick="entry(' + S.inn.indexOf(v) + ')">' + dt(v.game) + '<span class="ok">確定</span><i class="qi">' + ic('qr') + '</i></button>'; }).join('');
     $('tkBody').innerHTML = b;
 
@@ -939,8 +948,8 @@
       L += '<table><tr><th>回</th><th>つみたて</th><th>チケット</th><th>行った試合</th></tr>';
       for (i = 0; i < 9; i++) {
         x = S.inn[i];
-        L += '<tr' + (x ? '' : ' class="off"') + '><td class="num">' + (i + 1) + '</td><td class="num">' + (x ? yen(x.amt) : '−') + '</td><td class="g">' + (!x ? '−' : x.tk === 'carry' ? '持ち越し' : '1枚') +
-          '</td><td class="g">' + (!x ? '−' : x.tk === 'go' ? '○ ' + x.game.d.split(' ')[0] : x.tk === 'new' ? 'まだ選んでいません' : '試合のない月') + '</td></tr>';
+        L += '<tr' + (x ? '' : ' class="off"') + '><td class="num">' + (i + 1) + '</td><td class="num">' + (x ? yen(x.amt) : '−') + '</td><td class="g">' + (!x ? '−' : x.tk === 'carry' ? '持ち越し' : x.tk === 'wait' ? '翌月に届く' : x.tk === 'none' ? 'なし' : '1枚') +
+          '</td><td class="g">' + (!x ? '−' : x.tk === 'go' ? '○ ' + x.game.d.split(' ')[0] : x.tk === 'new' ? 'まだ選んでいません' : x.tk === 'wait' ? '1か月置くと届く' : x.tk === 'none' ? '積んだ分を動かした月' : '試合のない月') + '</td></tr>';
       }
       L += '<tr class="tot"><td>計</td><td class="num">' + yen(total()) + '</td><td class="g">' + got + '枚</td><td class="g">' + went + '試合</td></tr></table>';
     } else if (S.seg === 1) {
